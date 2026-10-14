@@ -123,6 +123,7 @@ pub enum EditMessage {
     AnnotateTool(AnnotateTool),
     AnnotateColor(AnnotateColor),
     AnnotateStroke(usize),
+    ApplyTool,
     CropRatioPopupToggle,
     Crop,
     CropApply,
