@@ -45,6 +45,7 @@ fn display_handle(image: &DynamicImage) -> Handle {
 /// Orchestrator that owns the canvas state, edit operations, and undo/redo history.
 pub struct ViewportManager {
     image: Option<CanvasImage>,
+    frame_index: usize,
     cache: Cache,
     dirty: Cell<bool>,
     working_image: Option<DynamicImage>,
@@ -73,6 +74,7 @@ impl ViewportManager {
     pub fn new() -> Self {
         Self {
             image: None,
+            frame_index: 0,
             cache: Cache::new(),
             dirty: Cell::new(false),
             working_image: None,
@@ -99,6 +101,13 @@ impl ViewportManager {
 
     pub fn operations_mut(&mut self) -> &mut Vec<Box<dyn ToolOperation>> {
         &mut self.operations
+    }    pub fn frame_index(&self) -> usize {
+        self.frame_index
+    }
+
+    pub fn increment_frame_index(&mut self) {
+        let num_frames = self.image.as_ref().map_or(1, |image| image.frames.len());
+        self.frame_index = (self.frame_index + 1) % num_frames;
     }
 
     pub fn set_image(
@@ -121,6 +130,7 @@ impl ViewportManager {
             1.0
         };
         self.image = image;
+        self.frame_index = 0;
         self.working_image = base;
         self.pan = Vector::ZERO;
         self.active_preview = None;
@@ -140,9 +150,10 @@ impl ViewportManager {
         }
 
         let (width, height) = (working.width(), working.height());
-        let handle = display_handle(&working);
+        let handle = vec![display_handle(&working)];
         self.image = Some(CanvasImage {
-            handle,
+            frames: handle,
+            frame_delays: vec![],
             width,
             height,
         });
@@ -157,9 +168,10 @@ impl ViewportManager {
     pub fn rebuild_display(&mut self) {
         if let Some(ref working) = self.working_image {
             let (width, height) = (working.width(), working.height());
-            let handle = display_handle(working);
+            let handle = vec![display_handle(working)];
             self.image = Some(CanvasImage {
-                handle,
+                frames: handle,
+                frame_delays: vec![],
                 width,
                 height,
             });
@@ -514,6 +526,7 @@ impl Viewport<'_> {
         let mgr = self.manager;
         let canvas = ViewerCanvas {
             image: mgr.image.as_ref(),
+            frame_index: mgr.frame_index,
             cache: &mgr.cache,
             zoom: mgr.zoom,
             pan: mgr.pan,
@@ -537,6 +550,7 @@ impl Viewport<'_> {
         let is_crop = mgr.active_tool == Some(ToolKind::Crop);
         let canvas = ViewerCanvas {
             image: mgr.image.as_ref(),
+            frame_index: mgr.frame_index,
             cache: &mgr.cache,
             zoom: mgr.zoom,
             pan: mgr.pan,
@@ -561,6 +575,7 @@ impl Viewport<'_> {
         let mgr = self.manager;
         let canvas = ViewerCanvas {
             image: mgr.image.as_ref(),
+            frame_index: mgr.frame_index,
             cache: &mgr.cache,
             zoom: 1.0,
             pan: Vector::ZERO,

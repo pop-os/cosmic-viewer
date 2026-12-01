@@ -2,9 +2,11 @@
 
 use cosmic::widget::image::Handle;
 use fast_image_resize::{PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image as FirImage};
-use image::{DynamicImage, RgbaImage};
+use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
+use image::{AnimationDecoder, DynamicImage, Frame, RgbaImage};
 use libheif_rs::{ColorSpace as HeifColorSpace, HeifContext, LibHeif, RgbChroma};
 use resvg::{tiny_skia, usvg};
+use std::time::Duration;
 use std::{
     fmt::{self, Debug, Formatter},
     fs::{self, File},
@@ -35,8 +37,9 @@ pub enum LoadError {
 
 #[derive(Clone)]
 pub struct LoadedImage {
-    pub handle: Handle,
+    pub frames: Vec<Handle>,
     pub image: DynamicImage,
+    pub frame_delays: Vec<u32>,
     pub width: u32,
     pub height: u32,
     pub path: PathBuf,
@@ -96,6 +99,14 @@ fn load_image_sync(path: &Path) -> Result<LoadedImage, LoadError> {
         return load_heif(path);
     }
 
+    if matches!(extension.as_str(), "gif") {
+        return load_gif(path);
+    }
+
+    if matches!(extension.as_str(), "webp") {
+        return load_webp(path);
+    }
+
     // Use turbojpeg for JPEGs (faster than zune/image crate)
     if matches!(extension.as_str(), "jpg" | "jpeg")
         && let Ok(img) = load_jpeg_full(path)
@@ -116,11 +127,12 @@ fn load_image_sync(path: &Path) -> Result<LoadedImage, LoadError> {
     // Standard image formats via the 'image' crate
     let img = image::open(path)?;
     let (width, height) = (img.width(), img.height());
-    let handle = display_handle(&img);
+    let handle = vec![display_handle(&img)];
 
     Ok(LoadedImage {
-        handle,
+        frames: handle,
         image: img,
+        frame_delays: vec![],
         width,
         height,
         path: path.to_path_buf(),
@@ -164,11 +176,12 @@ fn load_jpeg_full(path: &Path) -> Result<LoadedImage, LoadError> {
     let rgba_image = RgbaImage::from_raw(width as u32, height as u32, pixels)
         .expect("pixel buffer matches dimensions");
     let image = DynamicImage::ImageRgba8(rgba_image);
-    let handle = display_handle(&image);
+    let handle = vec![display_handle(&image)];
 
     Ok(LoadedImage {
-        handle,
+        frames: handle,
         image,
+        frame_delays: vec![],
         width: width as u32,
         height: height as u32,
         path: path.to_path_buf(),
@@ -214,11 +227,12 @@ fn load_with_zune(path: &Path) -> Result<LoadedImage, LoadError> {
     let rgba_image = RgbaImage::from_raw(width as u32, height as u32, pixels)
         .expect("pixel buffer matches dimensions");
     let image = DynamicImage::ImageRgba8(rgba_image);
-    let handle = display_handle(&image);
+    let handle = vec![display_handle(&image)];
 
     Ok(LoadedImage {
-        handle,
+        frames: handle,
         image,
+        frame_delays: vec![],
         width: width as u32,
         height: height as u32,
         path: path.to_path_buf(),
@@ -228,11 +242,12 @@ fn load_with_zune(path: &Path) -> Result<LoadedImage, LoadError> {
 fn load_with_image(path: &Path) -> Result<LoadedImage, LoadError> {
     let img = image::open(path)?;
     let (width, height) = (img.width(), img.height());
-    let handle = display_handle(&img);
+    let handle = vec![display_handle(&img)];
 
     Ok(LoadedImage {
-        handle,
+        frames: handle,
         image: img,
+        frame_delays: vec![],
         width,
         height,
         path: path.to_path_buf(),
@@ -274,12 +289,13 @@ fn load_thumbnail_sync(path: &Path, max_size: u32) -> Result<LoadedImage, LoadEr
         }
         let pixels = loaded.image.to_rgba8().into_raw();
         let (w, h, resized) = fast_resize_rgba(&pixels, loaded.width, loaded.height, max_size)?;
-        let handle = Handle::from_rgba(w, h, resized.clone());
+        let handle = vec![Handle::from_rgba(w, h, resized.clone())];
         let rgba_image =
             RgbaImage::from_raw(w, h, resized).expect("pixel buffer matches dimensions");
         return Ok(LoadedImage {
-            handle,
+            frames: handle,
             image: DynamicImage::ImageRgba8(rgba_image),
+            frame_delays: vec![],
             width: w,
             height: h,
             path: path.to_path_buf(),
@@ -289,15 +305,16 @@ fn load_thumbnail_sync(path: &Path, max_size: u32) -> Result<LoadedImage, LoadEr
     // 1. For JPEGs, try EXIF thumbnail extraction (no full decode)
     if matches!(extension.as_str(), "jpg" | "jpeg") {
         if let Ok((width, height, pixels)) = extract_exif_thumbnail(path, max_size) {
-            let handle = Handle::from_rgba(width, height, pixels.clone());
+            let handle = vec![Handle::from_rgba(width, height, pixels.clone())];
 
             let rgba_image = RgbaImage::from_raw(width, height, pixels)
                 .expect("pixel buffer matches dimensions");
             let dynamic_image = DynamicImage::ImageRgba8(rgba_image);
 
             return Ok(LoadedImage {
-                handle,
+                frames: handle,
                 image: dynamic_image,
+                frame_delays: vec![],
                 width,
                 height,
                 path: path.to_path_buf(),
@@ -306,15 +323,16 @@ fn load_thumbnail_sync(path: &Path, max_size: u32) -> Result<LoadedImage, LoadEr
 
         // 2. For JPEGs without EXIF, use turbojpeg with DCT scaling (4-8x faster)
         if let Ok((width, height, pixels)) = decode_jpeg_scaled(path, max_size) {
-            let handle = Handle::from_rgba(width, height, pixels.clone());
+            let handle = vec![Handle::from_rgba(width, height, pixels.clone())];
 
             let rgba_image = RgbaImage::from_raw(width, height, pixels)
                 .expect("pixel buffer matches dimensions");
             let dynamic_image = DynamicImage::ImageRgba8(rgba_image);
 
             return Ok(LoadedImage {
-                handle,
+                frames: handle,
                 image: dynamic_image,
+                frame_delays: vec![],
                 width,
                 height,
                 path: path.to_path_buf(),
@@ -332,15 +350,16 @@ fn load_thumbnail_sync(path: &Path, max_size: u32) -> Result<LoadedImage, LoadEr
         decode_and_resize_image(path, max_size)?
     };
 
-    let handle = Handle::from_rgba(width, height, pixels.clone());
+    let handle = vec![Handle::from_rgba(width, height, pixels.clone())];
 
     let rgba_image =
         RgbaImage::from_raw(width, height, pixels).expect("pixel buffer matches dimensions");
     let dynamic_image = DynamicImage::ImageRgba8(rgba_image);
 
     Ok(LoadedImage {
-        handle,
+        frames: handle,
         image: dynamic_image,
+        frame_delays: vec![],
         width,
         height,
         path: path.to_path_buf(),
@@ -740,16 +759,67 @@ fn load_svg_at(path: &Path, max: u32) -> Result<LoadedImage, LoadError> {
     let (w, h) = svg_fit_dimensions(&tree, max);
     let pixels = render_svg(&tree, w, h)?;
 
-    let handle = Handle::from_rgba(w, h, pixels.clone());
+    let handle = vec![Handle::from_rgba(w, h, pixels.clone())];
     let rgba_image = RgbaImage::from_raw(w, h, pixels).expect("pixel buffer matches dimensions");
 
     Ok(LoadedImage {
-        handle,
+        frames: handle,
         image: DynamicImage::ImageRgba8(rgba_image),
+        frame_delays: vec![],
         width: w,
         height: h,
         path: path.to_path_buf(),
     })
+}
+
+fn convert_frames_to_loaded_image(
+    path: &Path,
+    frames: Vec<Frame>,
+) -> Result<LoadedImage, LoadError> {
+    let first = frames
+        .first()
+        .ok_or_else(|| LoadError::UnsupportedFormat("GIF: no frames".into()))?;
+    let image = DynamicImage::ImageRgba8(first.buffer().clone());
+    let (width, height) = (image.width(), image.height());
+
+    let frame_delays: Vec<u32> = frames
+        .iter()
+        .map(|frame| Duration::from(frame.delay()).as_millis() as u32)
+        .collect();
+
+    let handles: Vec<Handle> = frames
+        .into_iter()
+        .map(|frame| display_handle(&DynamicImage::ImageRgba8(frame.into_buffer())))
+        .collect();
+
+    Ok(LoadedImage {
+        frames: handles,
+        image,
+        frame_delays,
+        width,
+        height,
+        path: path.to_path_buf(),
+    })
+}
+
+fn load_gif(path: &Path) -> Result<LoadedImage, LoadError> {
+    let file = File::open(path)?;
+    let reader = BufReader::new(file);
+    let decoder = GifDecoder::new(reader)?;
+
+    let frames: Vec<Frame> = decoder.into_frames().collect_frames()?;
+
+    convert_frames_to_loaded_image(path, frames)
+}
+
+fn load_webp(path: &Path) -> Result<LoadedImage, LoadError> {
+    let file = File::open(path)?;
+    let reader = BufReader::new(file);
+    let decoder = WebPDecoder::new(reader)?;
+
+    let frames: Vec<Frame> = decoder.into_frames().collect_frames()?;
+
+    convert_frames_to_loaded_image(path, frames)
 }
 
 fn load_heif(path: &Path) -> Result<LoadedImage, LoadError> {
@@ -800,13 +870,14 @@ fn load_heif(path: &Path) -> Result<LoadedImage, LoadError> {
         pixels.extend_from_slice(&plane.data[row_start..row_start + row_bytes]);
     }
 
-    let handle_rgba = Handle::from_rgba(width, height, pixels.clone());
+    let handle_rgba = vec![Handle::from_rgba(width, height, pixels.clone())];
     let rgba_image =
         RgbaImage::from_raw(width, height, pixels).expect("pixel buffer matches dimensions");
 
     Ok(LoadedImage {
-        handle: handle_rgba,
+        frames: handle_rgba,
         image: DynamicImage::ImageRgba8(rgba_image),
+        frame_delays: vec![],
         width,
         height,
         path: path.to_path_buf(),

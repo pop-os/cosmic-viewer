@@ -8,10 +8,11 @@ use viewer_core::{CachedImage, ImageCache};
 fn dummy_cached(w: u32, h: u32) -> CachedImage {
     let img = DynamicImage::new_rgba8(w, h);
     let rgba = img.to_rgba8();
-    let handle = Handle::from_rgba(w, h, rgba.into_raw());
+    let handle = vec![Handle::from_rgba(w, h, rgba.into_raw())];
     CachedImage {
-        handle,
+        frames: handle,
         image: img,
+        frame_delays: vec![],
         width: w,
         height: h,
     }

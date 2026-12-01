@@ -323,7 +323,7 @@ impl CosmicViewer {
                 future(async move {
                     match load_thumbnail(path.clone(), max_size).await {
                         Ok(loaded) => {
-                            cache.insert_thumbnail(loaded.path.clone(), loaded.handle);
+                            cache.insert_thumbnail(loaded.path.clone(), loaded.frames[0].clone());
                             Action::App(ViewerMessage::Image(ImageMessage::ThumbnailReady(
                                 loaded.path,
                                 loaded.width,
@@ -369,8 +369,9 @@ impl CosmicViewer {
                     cache.insert_full(
                         loaded.path.clone(),
                         CachedImage {
-                            handle: loaded.handle,
+                            frames: loaded.frames,
                             image: loaded.image,
+                            frame_delays: loaded.frame_delays,
                             width: loaded.width,
                             height: loaded.height,
                         },
@@ -523,39 +524,7 @@ impl CosmicViewer {
             self.viewport.actual_percent(viewport_size).round() as u32
         );
 
-        responsive_toolbar(mode)
-            .start(
-                ToolbarItem::new(icon_btn(
-                    "markup-symbolic",
-                    fl!("toolbar-annotate"),
-                    ViewerMessage::Edit(EditMessage::Annotate),
-                ))
-                .priority(ItemPriority::Essential),
-            )
-            .start(
-                ToolbarItem::new(icon_btn(
-                    "image-crop-symbolic",
-                    fl!("toolbar-crop"),
-                    ViewerMessage::Edit(EditMessage::Crop),
-                ))
-                .priority(ItemPriority::Essential),
-            )
-            .start(
-                ToolbarItem::new(icon_btn(
-                    "object-rotate-left-symbolic",
-                    fl!("toolbar-rotate-left"),
-                    ViewerMessage::Edit(EditMessage::RotateLeft),
-                ))
-                .priority(ItemPriority::Essential),
-            )
-            .start(
-                ToolbarItem::new(icon_btn(
-                    "object-rotate-right-symbolic",
-                    fl!("toolbar-rotate-right"),
-                    ViewerMessage::Edit(EditMessage::RotateRight),
-                ))
-                .priority(ItemPriority::Essential),
-            )
+        let mut toolbar = responsive_toolbar(mode)
             .center(
                 // Zoom out / percentage / zoom in stay together as one atom so
                 // the responsive toolbar never splits them across rows.
@@ -616,8 +585,46 @@ impl CosmicViewer {
                         .on_press(ViewerMessage::SaveAs),
                 )
                 .priority(ItemPriority::Essential)
-            }))
-            .view()
+            }));
+
+        // TODO: Implement editing tools for gifs and other animated formats
+        if self.viewport.image().map_or(0, |image| image.frames.len()) <= 1 {
+            toolbar = toolbar
+                .start(
+                    ToolbarItem::new(icon_btn(
+                        "markup-symbolic",
+                        fl!("toolbar-annotate"),
+                        ViewerMessage::Edit(EditMessage::Annotate),
+                    ))
+                    .priority(ItemPriority::Essential),
+                )
+                .start(
+                    ToolbarItem::new(icon_btn(
+                        "image-crop-symbolic",
+                        fl!("toolbar-crop"),
+                        ViewerMessage::Edit(EditMessage::Crop),
+                    ))
+                    .priority(ItemPriority::Essential),
+                )
+                .start(
+                    ToolbarItem::new(icon_btn(
+                        "object-rotate-left-symbolic",
+                        fl!("toolbar-rotate-left"),
+                        ViewerMessage::Edit(EditMessage::RotateLeft),
+                    ))
+                    .priority(ItemPriority::Essential),
+                )
+                .start(
+                    ToolbarItem::new(icon_btn(
+                        "object-rotate-right-symbolic",
+                        fl!("toolbar-rotate-right"),
+                        ViewerMessage::Edit(EditMessage::RotateRight),
+                    ))
+                    .priority(ItemPriority::Essential),
+                );
+        }
+
+        toolbar.view()
     }
 
     fn build_crop_ratio_selector(&self) -> Element<'_, ViewerMessage> {
@@ -1338,6 +1345,23 @@ impl CosmicViewer {
         );
 
         widget::settings::view_column(vec![appearance.into()]).into()
+    }
+
+    fn animated_image_subscription(&self) -> Subscription<ViewerMessage> {
+        if let Some(image) = self.viewport.image() {
+            if image.frames.len() <= 1 || image.frame_delays.len() == 0 {
+                return Subscription::none();
+            }
+        }
+
+        let current_frame_index = self.viewport.frame_index();
+        let delay_ms: u32 = self
+            .viewport
+            .image()
+            .and_then(|image| image.frame_delays.get(current_frame_index).copied())
+            .unwrap_or(100);
+
+        iced::time::every(Duration::from_millis(delay_ms as u64)).map(|_| ViewerMessage::NextAnimatedFrame)
     }
 }
 
@@ -2670,7 +2694,10 @@ impl Application for CosmicViewer {
                             tasks.push(future(async move {
                                 match load_thumbnail(path.clone(), max_size).await {
                                     Ok(loaded) => {
-                                        cache.insert_thumbnail(loaded.path.clone(), loaded.handle);
+                                        cache.insert_thumbnail(
+                                            loaded.path.clone(),
+                                            loaded.frames[0].clone(),
+                                        );
                                         Action::App(ViewerMessage::Image(
                                             ImageMessage::ThumbnailReady(
                                                 loaded.path,
@@ -2721,7 +2748,8 @@ impl Application for CosmicViewer {
                             self.viewport.revert_all();
                             self.viewport.set_image(
                                 Some(CanvasImage {
-                                    handle: cached.handle,
+                                    frames: cached.frames,
+                                    frame_delays: cached.frame_delays,
                                     width: cached.width,
                                     height: cached.height,
                                 }),
@@ -2797,6 +2825,9 @@ impl Application for CosmicViewer {
                     }
                 }
             },
+            ViewerMessage::NextAnimatedFrame => {
+                self.viewport.increment_frame_index();
+            }
             ViewerMessage::Image(msg) => match msg {
                 ImageMessage::ThumbnailReady(path, _, _) => {
                     if let Some(handle) = self.cache.get_thumbnail(&path)
@@ -2818,7 +2849,8 @@ impl Application for CosmicViewer {
                             if let Some(cached) = self.cache.get_full(&path) {
                                 self.viewport.set_image(
                                     Some(CanvasImage {
-                                        handle: cached.handle,
+                                        frames: cached.frames,
+                                        frame_delays: cached.frame_delays,
                                         width: cached.width,
                                         height: cached.height,
                                     }),
@@ -3230,7 +3262,8 @@ impl Application for CosmicViewer {
                         {
                             self.viewport.set_image(
                                 Some(CanvasImage {
-                                    handle: cached.handle,
+                                    frames: cached.frames,
+                                    frame_delays: cached.frame_delays,
                                     width: cached.width,
                                     height: cached.height,
                                 }),
@@ -4069,6 +4102,7 @@ impl Application for CosmicViewer {
                 _ => None,
             }),
             watcher_sub,
+            self.animated_image_subscription(),
         ])
     }
 }
