@@ -25,6 +25,11 @@ pub(crate) fn fit_scale(frame_w: f32, frame_h: f32, img_w: f32, img_h: f32) -> f
     (frame_w / img_w).min(frame_h / img_h).min(1.0)
 }
 
+/// Zoom that makes the image fill the frame.
+pub(crate) fn fit_zoom(frame_w: f32, frame_h: f32, img_w: f32, img_h: f32) -> f32 {
+    fit_scale_uncapped(frame_w, frame_h, img_w, img_h) / fit_scale(frame_w, frame_h, img_w, img_h)
+}
+
 /// Fit scale without the 1.0 cap: images smaller than the frame enlarge to fill it.
 /// Used during crop so a small image fills the viewport and the crop frame spans it.
 pub(crate) fn fit_scale_uncapped(frame_w: f32, frame_h: f32, img_w: f32, img_h: f32) -> f32 {

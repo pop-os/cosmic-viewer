@@ -203,7 +203,7 @@ impl ViewportManager {
             && let Some(image) = image.or_else(|| self.image())
         {
             #[allow(clippy::cast_precision_loss)]
-            super::fit_scale_uncapped(width, height, image.width as f32, image.height as f32)
+            super::fit_zoom(width, height, image.width as f32, image.height as f32)
         } else {
             1.0
         }
