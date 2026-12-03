@@ -75,7 +75,7 @@ pub enum ViewerMessage {
     CloseRequested,
     Unsaved(UnsavedChoice),
     Nav(NavMessage),
-    WindowResized(Size),
+    WindowResized(cosmic::iced::window::Id, Size),
     KeyPressed(Key, Modifiers, Option<SmolStr>),
     Image(ImageMessage),
     Context(ContextMessage),
