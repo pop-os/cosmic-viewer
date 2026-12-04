@@ -39,6 +39,7 @@ pub(crate) fn fit_scale_uncapped(frame_w: f32, frame_h: f32, img_w: f32, img_h: 
 /// Per-frame view of the canvas state, built by `ViewportManager`.
 pub struct ViewerCanvas<'a> {
     pub image: Option<&'a CanvasImage>,
+    pub frame_index: usize,
     pub cache: &'a Cache,
     pub zoom: f32,
     pub pan: Vector,
@@ -162,7 +163,7 @@ impl Program<CanvasMessage, Theme, Renderer> for ViewerCanvas<'_> {
             };
             let image_size = Size::new(image.width as f32, image.height as f32);
 
-            let _ = renderer.load_image(&image.handle);
+            let _ = renderer.load_image(&image.frames[self.frame_index]);
 
             if self.overlay_only {
                 // Overlay layer. `center` is the outer frame's center; it must be captured
@@ -227,7 +228,7 @@ impl Program<CanvasMessage, Theme, Renderer> for ViewerCanvas<'_> {
                         height: image.height as f32,
                     };
 
-                    frame.draw_image(img_rect, &image.handle);
+                    frame.draw_image(img_rect, &image.frames[self.frame_index]);
                 });
             }
         }

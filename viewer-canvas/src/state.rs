@@ -13,7 +13,8 @@ use std::fmt::{self, Debug, Formatter};
 /// Tools render overlays on top; pixels aren't modified until save.
 #[derive(Clone)]
 pub struct CanvasImage {
-    pub handle: Handle,
+    pub frames: Vec<Handle>,
+    pub frame_delays: Vec<u32>,
     pub width: u32,
     pub height: u32,
 }

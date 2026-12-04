@@ -12,8 +12,9 @@ use std::{
 
 #[derive(Clone)]
 pub struct CachedImage {
-    pub handle: Handle,
+    pub frames: Vec<Handle>,
     pub image: DynamicImage,
+    pub frame_delays: Vec<u32>,
     pub width: u32,
     pub height: u32,
 }
