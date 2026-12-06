@@ -1361,7 +1361,8 @@ impl CosmicViewer {
             .and_then(|image| image.frame_delays.get(current_frame_index).copied())
             .unwrap_or(100);
 
-        iced::time::every(Duration::from_millis(delay_ms as u64)).map(|_| ViewerMessage::NextAnimatedFrame)
+        iced::time::every(Duration::from_millis(delay_ms as u64))
+            .map(|_| ViewerMessage::NextAnimatedFrame)
     }
 }
 
@@ -2297,44 +2298,55 @@ impl Application for CosmicViewer {
                     return self.update(ViewerMessage::Edit(EditMessage::CropApply));
                 }
 
-                if matches!(key, Key::Named(Named::Escape))
-                    && self.viewport.active_tool() == Some(ToolKind::Crop)
-                {
-                    return self.update(ViewerMessage::Edit(EditMessage::CropCancel));
-                }
+                if matches!(key, Key::Named(Named::Escape)) {
+                    if self.unsaved_dialog.is_some() {
+                        self.unsaved_dialog = None;
+                        return Task::none();
+                    }
+                    if self.wallpaper_dialog.is_some() {
+                        self.wallpaper_dialog = None;
+                        return Task::none();
+                    }
+                    if self.context_page.is_some() {
+                        self.context_page = None;
+                        return Task::none();
+                    }
+                    if self.viewport.active_tool() == Some(ToolKind::Crop) {
+                        return self.update(ViewerMessage::Edit(EditMessage::CropCancel));
+                    }
 
-                if self.viewport.move_mode && matches!(key, Key::Named(Named::Escape)) {
-                    self.viewport.move_mode = false;
-                    self.move_target = None;
-                    self.viewport.select_target = None;
-                    self.move_start = None;
-                    return Task::none();
-                }
+                    if self.viewport.move_mode {
+                        self.viewport.move_mode = false;
+                        self.move_target = None;
+                        self.viewport.select_target = None;
+                        self.move_start = None;
+                        return Task::none();
+                    }
 
-                // Picker open: Escape dismisses just the picker, not markup mode.
-                if self.color_picker.get_is_active() && matches!(key, Key::Named(Named::Escape)) {
-                    return self.update(ViewerMessage::Edit(EditMessage::ColorPicker(
-                        ToggleColorPicker,
-                    )));
-                }
+                    // Picker open: Escape dismisses just the picker, not markup mode.
+                    if self.color_picker.get_is_active() {
+                        return self.update(ViewerMessage::Edit(EditMessage::ColorPicker(
+                            ToggleColorPicker,
+                        )));
+                    }
 
-                if matches!(key, Key::Named(Named::Escape))
-                    && self.viewport.active_tool() == Some(ToolKind::Annotate)
-                    && !self.text_editing
-                {
-                    self.viewport.apply_tool();
-                    self.viewport.set_active_tool(None);
-                    self.viewport.set_preview(None);
-                    self.viewport.rebuild_display();
-                    return Task::none();
-                }
+                    if self.viewport.active_tool() == Some(ToolKind::Annotate) && !self.text_editing
+                    {
+                        self.viewport.apply_tool();
+                        self.viewport.set_active_tool(None);
+                        self.viewport.set_preview(None);
+                        self.viewport.rebuild_display();
+                        return Task::none();
+                    }
 
-                if self.is_fullscreen && matches!(key, Key::Named(Named::Escape)) {
-                    return self.update(ViewerMessage::Canvas(CanvasMessage::Fullscreen));
-                }
+                    if self.is_fullscreen {
+                        return self.update(ViewerMessage::Canvas(CanvasMessage::Fullscreen));
+                    }
 
-                // Nothing else wants Escape: quit, via the unsaved-edits check.
-                if matches!(key, Key::Named(Named::Escape)) && !self.text_editing {
+                    if self.text_editing {
+                        return self.update(ViewerMessage::Edit(EditMessage::ApplyTool));
+                    }
+
                     return self.update(ViewerMessage::CloseRequested);
                 }
 
@@ -2475,29 +2487,8 @@ impl Application for CosmicViewer {
                                 preview.editor_action(cosmic_text::Action::Enter);
                             }
                         }
-                        Key::Named(Named::Enter | Named::Escape) => {
-                            if self.color_picker.get_is_active() {
-                                _ = self.color_picker.update::<ViewerMessage>(
-                                    color_picker::ColorPickerUpdate::ToggleColorPicker,
-                                );
-                            }
-                            self.viewport.apply_tool();
-                            self.text_editing = false;
-                            self.text_bold = false;
-                            self.text_italic = false;
-                            self.text_underline = false;
-                            self.viewport.set_active_tool(Some(ToolKind::Annotate));
-                            self.viewport.set_preview(Some(Box::new(TextPreview::new(
-                                self.annotate_color.0,
-                                self.text_font_size,
-                                self.text_font_family,
-                                false,
-                                false,
-                                false,
-                                self.text_alignment,
-                                fl!("type-here"),
-                            ))));
-                            self.sync_text_format_models();
+                        Key::Named(Named::Enter) => {
+                            return self.update(ViewerMessage::Edit(EditMessage::ApplyTool));
                         }
                         Key::Named(Named::Backspace) => {
                             if let Some(preview) = preview {
@@ -3508,6 +3499,30 @@ impl Application for CosmicViewer {
                             self.viewport.set_zoom(1.0);
                             self.viewport.set_pan(Vector::ZERO);
                         }
+                    }
+                    EditMessage::ApplyTool => {
+                        if self.color_picker.get_is_active() {
+                            _ = self.color_picker.update::<ViewerMessage>(
+                                color_picker::ColorPickerUpdate::ToggleColorPicker,
+                            );
+                        }
+                        self.viewport.apply_tool();
+                        self.text_editing = false;
+                        self.text_bold = false;
+                        self.text_italic = false;
+                        self.text_underline = false;
+                        self.viewport.set_active_tool(Some(ToolKind::Annotate));
+                        self.viewport.set_preview(Some(Box::new(TextPreview::new(
+                            self.annotate_color.0,
+                            self.text_font_size,
+                            self.text_font_family,
+                            false,
+                            false,
+                            false,
+                            self.text_alignment,
+                            fl!("type-here"),
+                        ))));
+                        self.sync_text_format_models();
                     }
                     EditMessage::CropCancel => {
                         self.viewport.cancel_tool();
