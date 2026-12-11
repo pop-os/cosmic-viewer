@@ -11,7 +11,6 @@ use crate::{
 };
 use cosmic::{
     Action, Application, ApplicationExt, Core, Element, Task, Theme,
-    app::context_drawer,
     cosmic_config::CosmicConfigEntry,
     dialog::file_chooser::{self, FileFilter},
     iced::{
@@ -142,7 +141,6 @@ pub struct CosmicViewer {
     unsaved_dialog: Option<PendingAction>,
     available_outputs: Vec<String>,
     watcher_rescan_pending: bool,
-    was_narrow: bool,
     toasts: Toasts<ViewerMessage>,
     about: About,
 }
@@ -1361,7 +1359,8 @@ impl CosmicViewer {
             .and_then(|image| image.frame_delays.get(current_frame_index).copied())
             .unwrap_or(100);
 
-        iced::time::every(Duration::from_millis(delay_ms as u64)).map(|_| ViewerMessage::NextAnimatedFrame)
+        iced::time::every(Duration::from_millis(delay_ms as u64))
+            .map(|_| ViewerMessage::NextAnimatedFrame)
     }
 }
 
@@ -1484,7 +1483,6 @@ impl Application for CosmicViewer {
             unsaved_dialog: None,
             available_outputs: Vec::new(),
             watcher_rescan_pending: false,
-            was_narrow: false,
             toasts: Toasts::new(ViewerMessage::CloseToast),
             about: About::default()
                 .name(fl!("app-name"))
@@ -1525,30 +1523,32 @@ impl Application for CosmicViewer {
         )]
     }
 
-    fn context_drawer(&self) -> Option<context_drawer::ContextDrawer<'_, Self::Message>> {
-        let page = self.context_page?;
+    fn context_drawer(&self) -> widget::ContextDrawer<'_, Self::Message> {
+        let Some(page) = self.context_page else {
+            return widget::context_drawer(
+                widget::space(),
+                Self::Message::Context(ContextMessage::About),
+            );
+        };
         let content = match page {
             ContextMessage::ImageDetails => self.image_details_page(),
             ContextMessage::About => {
-                return Some(context_drawer::about(
-                    &self.about,
-                    |s| Self::Message::LaunchUrl(s.to_string()),
+                return widget::context_drawer(
+                    widget::about(&self.about, |s| Self::Message::LaunchUrl(s.to_string())),
                     Self::Message::Context(ContextMessage::About),
-                ));
+                );
             }
             ContextMessage::Settings => {
                 let content = self.settings();
-                return Some(
-                    context_drawer::context_drawer(content, ViewerMessage::Context(page))
-                        .title(fl!("settings"))
-                        .into(),
-                );
+                return widget::context_drawer(content, ViewerMessage::Context(page))
+                    .title(fl!("settings"))
+                    .into();
             }
         };
 
-        let drawer = context_drawer::context_drawer(content, ViewerMessage::Context(page))
+        let drawer = widget::context_drawer(content, ViewerMessage::Context(page))
             .title(fl!("menu-image-details"));
-        Some(drawer)
+        drawer
     }
 
     fn nav_model(&self) -> Option<&nav_bar::Model> {
@@ -1557,11 +1557,7 @@ impl Application for CosmicViewer {
 
     // reason: thumbnail size is a small in-range pixel count; exact as f32.
     #[allow(clippy::cast_precision_loss)]
-    fn nav_bar(&self) -> Option<Element<'_, Action<Self::Message>>> {
-        if !self.core().nav_bar_active() {
-            return None;
-        }
-
+    fn nav_bar(&self) -> Element<'_, Action<Self::Message>> {
         let thumbnail_size = self.config.thumbnail_size.pixels();
         let t = theme::active();
         let t = t.cosmic();
@@ -1657,13 +1653,11 @@ impl Application for CosmicViewer {
             Length::Fixed(panel_width)
         };
 
-        Some(
-            container(scrollable)
-                .width(nav_width)
-                .height(Length::Fill)
-                .class(theme::Container::custom(nav_bar::nav_bar_style))
-                .into(),
-        )
+        container(scrollable)
+            .width(nav_width)
+            .height(Length::Fill)
+            .class(theme::Container::custom(nav_bar::nav_bar_style))
+            .into()
     }
 
     // reason: top-level declarative view tree; splitting would fragment the layout.
@@ -2630,13 +2624,6 @@ impl Application for CosmicViewer {
             ViewerMessage::WindowResized(id, _) if self.core.main_window_id() != Some(id) => {}
             ViewerMessage::WindowResized(_, size) => {
                 self.window_width = Some(size.width);
-                let narrow = self.is_narrow();
-                if !self.is_fullscreen && narrow != self.was_narrow {
-                    if narrow && self.core().nav_bar_active() {
-                        self.core.nav_bar_toggle_condensed();
-                    }
-                    self.was_narrow = narrow;
-                }
                 if self.config.fit_to_window {
                     self.viewport.set_zoom(self.viewport.fit_zoom(None));
                 }
