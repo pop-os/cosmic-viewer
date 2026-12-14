@@ -784,7 +784,10 @@ fn convert_frames_to_loaded_image(
 
     let frame_delays: Vec<u32> = frames
         .iter()
-        .map(|frame| Duration::from(frame.delay()).as_millis() as u32)
+        .map(|frame| {
+            let delay = Duration::from(frame.delay()).as_millis() as u32;
+            if delay <= 10 { 100 } else { delay }
+        })
         .collect();
 
     let handles: Vec<Handle> = frames
