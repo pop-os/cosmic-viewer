@@ -125,18 +125,7 @@ fn load_image_sync(path: &Path) -> Result<LoadedImage, LoadError> {
     }
 
     // Standard image formats via the 'image' crate
-    let img = image::open(path)?;
-    let (width, height) = (img.width(), img.height());
-    let handle = vec![display_handle(&img)];
-
-    Ok(LoadedImage {
-        frames: handle,
-        image: img,
-        frame_delays: vec![],
-        width,
-        height,
-        path: path.to_path_buf(),
-    })
+    load_with_image(path)
 }
 
 /// Load full JPEG using turbojpeg (faster than zune/image crate)
@@ -240,7 +229,7 @@ fn load_with_zune(path: &Path) -> Result<LoadedImage, LoadError> {
 }
 
 fn load_with_image(path: &Path) -> Result<LoadedImage, LoadError> {
-    let img = image::open(path)?;
+    let img = DynamicImage::ImageRgba8(image::open(path)?.into_rgba8());
     let (width, height) = (img.width(), img.height());
     let handle = vec![display_handle(&img)];
 
