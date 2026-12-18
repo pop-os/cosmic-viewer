@@ -531,13 +531,13 @@ impl CosmicViewer {
                         .push(icon_btn(
                             "zoom-out-symbolic",
                             fl!("toolbar-zoom-out"),
-                            ViewerMessage::Canvas(CanvasMessage::ZoomOut),
+                            ViewerMessage::Canvas(CanvasMessage::ZoomOut(None)),
                         ))
                         .push(text::body(zoom_pct))
                         .push(icon_btn(
                             "zoom-in-symbolic",
                             fl!("toolbar-zoom-in"),
-                            ViewerMessage::Canvas(CanvasMessage::ZoomIn),
+                            ViewerMessage::Canvas(CanvasMessage::ZoomIn(None)),
                         ))
                         .align_y(Alignment::Center)
                         .spacing(cosmic::theme::active().cosmic().spacing.space_xxs),
@@ -750,13 +750,13 @@ impl CosmicViewer {
                         .push(icon_btn(
                             "zoom-out-symbolic",
                             fl!("toolbar-zoom-out"),
-                            ViewerMessage::Canvas(CanvasMessage::ZoomOut),
+                            ViewerMessage::Canvas(CanvasMessage::ZoomOut(None)),
                         ))
                         .push(text::body(zoom_pct))
                         .push(icon_btn(
                             "zoom-in-symbolic",
                             fl!("toolbar-zoom-in"),
-                            ViewerMessage::Canvas(CanvasMessage::ZoomIn),
+                            ViewerMessage::Canvas(CanvasMessage::ZoomIn(None)),
                         ))
                         .align_y(Alignment::Center)
                         .spacing(cosmic::theme::active().cosmic().spacing.space_xxs),
@@ -1290,7 +1290,7 @@ impl CosmicViewer {
     }
     /// Multiply the current zoom by `factor`, preserving the fit/crop floor, the 500% ceiling,
     /// and the snap-through-100% behavior the wheel zoom relied on.
-    fn zoom_by(&mut self, factor: f32) {
+    fn zoom_by(&mut self, factor: f32, position: Option<Point>) {
         let bounds = self.viewport.last_bounds().get();
         let viewport = Size::new(bounds.width, bounds.height);
         let before = self.viewport.actual_percent(viewport);
@@ -1319,6 +1319,59 @@ impl CosmicViewer {
         // Cap zoom in at 500%
         if factor > 1.0 && self.viewport.actual_percent(viewport) > 500.0 {
             self.viewport.set_actual_percent(500.0, viewport);
+        }
+        if let Some(position) = position {
+            let pan = Vector {
+                x: position.x - (position.x - self.viewport.pan().x) * new_zoom / old_zoom,
+                y: position.y - (position.y - self.viewport.pan().y) * new_zoom / old_zoom,
+            };
+            self.set_pan(pan);
+        } else {
+            self.set_pan(self.viewport.pan());
+        }
+    }
+
+    fn set_pan(&mut self, pan: Vector) {
+        let bounds = self.viewport.last_bounds().get();
+        if self.viewport.active_tool() == Some(ToolKind::Crop) {
+            let zoom = self.viewport.zoom();
+            let size = self.viewport.image_size();
+            let crop = self
+                .viewport
+                .preview_mut()
+                .and_then(|p| p.as_any_mut().downcast_mut::<CropSelection>());
+
+            if let Some(size) = size {
+                let fit_scale = (bounds.width / size.width).min(bounds.height / size.height);
+                // Pan limit = how far the zoomed image extends past the static crop frame.
+                let (rw, rh) = crop.as_ref().map_or((size.width, size.height), |crop| {
+                    (crop.region().width, crop.region().height)
+                });
+                let max_x = fit_scale * size.width.mul_add(zoom, -rw).max(0.0) / 2.0;
+                let max_y = fit_scale * size.height.mul_add(zoom, -rh).max(0.0) / 2.0;
+
+                let dx = pan.x.clamp(-max_x, max_x);
+                let dy = pan.y.clamp(-max_y, max_y);
+                let dv = Vector::new(dx, dy);
+                if let Some(crop) = crop {
+                    // TODO do we need to update with the zoom already applied?
+                    crop.pan(dv / fit_scale);
+                }
+
+                self.viewport.set_pan(dv);
+            }
+        } else if let Some(size) = self.viewport.image_size() {
+            let fit_scale = (bounds.width / size.width).min(bounds.height / size.height);
+            let scale = self.viewport.zoom() * fit_scale;
+            // Clamp so the zoomed image can't be dragged past the view edges.
+            let max_x = size.width.mul_add(scale, -bounds.width).max(0.0) / 2.0;
+            let max_y = size.height.mul_add(scale, -bounds.height).max(0.0) / 2.0;
+            self.viewport.set_pan(Vector::new(
+                pan.x.clamp(-max_x, max_x),
+                pan.y.clamp(-max_y, max_y),
+            ));
+        } else {
+            self.viewport.set_pan(pan);
         }
     }
 
@@ -2865,55 +2918,10 @@ impl Application for CosmicViewer {
             }
             ViewerMessage::Canvas(msg) => match msg {
                 CanvasMessage::ContextMenu(_) => {}
-                CanvasMessage::ZoomIn => self.zoom_by(1.25),
-                CanvasMessage::ZoomOut => self.zoom_by(1.0 / 1.25),
-                CanvasMessage::ZoomBy(factor) => self.zoom_by(factor),
-                CanvasMessage::Pan(pan) => {
-                    let bounds = self.viewport.last_bounds().get();
-                    if self.viewport.active_tool() == Some(ToolKind::Crop) {
-                        let zoom = self.viewport.zoom();
-                        let size = self.viewport.image_size();
-                        let crop = self
-                            .viewport
-                            .preview_mut()
-                            .and_then(|p| p.as_any_mut().downcast_mut::<CropSelection>());
-
-                        if let Some(size) = size {
-                            let fit_scale =
-                                (bounds.width / size.width).min(bounds.height / size.height);
-                            // Pan limit = how far the zoomed image extends past the static crop frame.
-                            let (rw, rh) =
-                                crop.as_ref().map_or((size.width, size.height), |crop| {
-                                    (crop.region().width, crop.region().height)
-                                });
-                            let max_x = fit_scale * size.width.mul_add(zoom, -rw).max(0.0) / 2.0;
-                            let max_y = fit_scale * size.height.mul_add(zoom, -rh).max(0.0) / 2.0;
-
-                            let dx = pan.x.clamp(-max_x, max_x);
-                            let dy = pan.y.clamp(-max_y, max_y);
-                            let dv = Vector::new(dx, dy);
-                            if let Some(crop) = crop {
-                                // TODO do we need to update with the zoom already applied?
-                                crop.pan(dv / fit_scale);
-                            }
-
-                            self.viewport.set_pan(dv);
-                        }
-                    } else if let Some(size) = self.viewport.image_size() {
-                        let fit_scale =
-                            (bounds.width / size.width).min(bounds.height / size.height);
-                        let scale = self.viewport.zoom() * fit_scale;
-                        // Clamp so the zoomed image can't be dragged past the view edges.
-                        let max_x = size.width.mul_add(scale, -bounds.width).max(0.0) / 2.0;
-                        let max_y = size.height.mul_add(scale, -bounds.height).max(0.0) / 2.0;
-                        self.viewport.set_pan(Vector::new(
-                            pan.x.clamp(-max_x, max_x),
-                            pan.y.clamp(-max_y, max_y),
-                        ));
-                    } else {
-                        self.viewport.set_pan(pan);
-                    }
-                }
+                CanvasMessage::ZoomIn(position) => self.zoom_by(1.25, position),
+                CanvasMessage::ZoomOut(position) => self.zoom_by(1.0 / 1.25, position),
+                CanvasMessage::ZoomBy(factor, position) => self.zoom_by(factor, position),
+                CanvasMessage::Pan(pan) => self.set_pan(pan),
                 CanvasMessage::FitToView => {
                     if self.viewport.active_tool() != Some(ToolKind::Crop) {
                         self.viewport.set_zoom(1.0);

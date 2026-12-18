@@ -5,11 +5,11 @@ pub mod manager;
 use crate::state::{CanvasImage, CanvasMessage, Interaction, ToolKind};
 use cosmic::{
     Renderer, Theme,
-    iced::advanced::image::Renderer as IcedRenderer,
-    iced::widget::canvas::{Action, Event, Frame, Geometry, Program},
     iced::{
-        Rectangle, Size, Vector,
+        Point, Rectangle, Size, Vector,
+        advanced::image::Renderer as IcedRenderer,
         mouse::{self, Button, Cursor, Event as MouseEvent},
+        widget::canvas::{Action, Event, Frame, Geometry, Program},
     },
     widget::canvas::Cache,
 };
@@ -96,7 +96,10 @@ impl Program<CanvasMessage, Theme, Renderer> for ViewerCanvas<'_> {
                 _ => {}
             }
         }
-
+        let relative_position = cursor.position_from(Point {
+            x: bounds.center_x(),
+            y: bounds.center_y(),
+        });
         let position = cursor.position_in(bounds)?;
 
         match mouse_event {
@@ -117,14 +120,15 @@ impl Program<CanvasMessage, Theme, Renderer> for ViewerCanvas<'_> {
                 let msg = match delta {
                     mouse::ScrollDelta::Lines { y, .. } => {
                         if *y < 0.0 {
-                            CanvasMessage::ZoomOut
+                            CanvasMessage::ZoomOut(relative_position)
                         } else {
-                            CanvasMessage::ZoomIn
+                            CanvasMessage::ZoomIn(relative_position)
                         }
                     }
-                    mouse::ScrollDelta::Pixels { y, .. } => {
-                        CanvasMessage::ZoomBy((1.0 + y * PIXEL_ZOOM_RATE).clamp(0.5, 2.0))
-                    }
+                    mouse::ScrollDelta::Pixels { y, .. } => CanvasMessage::ZoomBy(
+                        (1.0 + y * PIXEL_ZOOM_RATE).clamp(0.5, 2.0),
+                        relative_position,
+                    ),
                 };
 
                 Some(Action::publish(msg))
