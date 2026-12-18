@@ -1,0 +1,9 @@
+repository = Repozitoriy
+support = Yordam
+settings = Sozlamalar
+appearance = Taşqi köriniş
+theme = Mavzu
+match-desktop = Iş stoli mavzusiga moslaş
+dark = Qoronği
+light = Yoruğ
+menu-settings = Sozlamalar...
