@@ -20,11 +20,12 @@ use cosmic::{
     },
     widget::{self, Operation, Widget, canvas::Cache, image::Handle},
 };
-use image::DynamicImage;
+use image::{DynamicImage, RgbaImage, imageops};
 use std::cell::Cell;
 use viewer_tools::{
     ToolOperation,
     crop::{CropSelection, DragHandle},
+    rotate::{RotateDirection, RotateOperation},
 };
 
 const MAX_TEX: u32 = 2048;
@@ -42,9 +43,31 @@ fn display_handle(image: &DynamicImage) -> Handle {
     Handle::from_rgba(width, height, rgba.into_raw())
 }
 
+fn rotate_frame(frame: &Handle, turns: u32) -> Handle {
+    if let Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = frame
+        && turns > 0
+        && let Some(image) = RgbaImage::from_raw(*width, *height, pixels.to_vec())
+    {
+        let image = match turns {
+            1 => imageops::rotate90(&image),
+            2 => imageops::rotate180(&image),
+            _ => imageops::rotate270(&image),
+        };
+        Handle::from_rgba(image.width(), image.height(), image.into_raw())
+    } else {
+        frame.clone()
+    }
+}
+
 /// Orchestrator that owns the canvas state, edit operations, and undo/redo history.
 pub struct ViewportManager {
     image: Option<CanvasImage>,
+    animation: Option<CanvasImage>,
     frame_index: usize,
     cache: Cache,
     dirty: Cell<bool>,
@@ -74,6 +97,7 @@ impl ViewportManager {
     pub fn new() -> Self {
         Self {
             image: None,
+            animation: None,
             frame_index: 0,
             cache: Cache::new(),
             dirty: Cell::new(false),
@@ -97,6 +121,17 @@ impl ViewportManager {
 
     pub fn operations(&self) -> &Vec<Box<dyn ToolOperation>> {
         &self.operations
+    }
+
+    #[must_use]
+    pub fn quarter_turns(&self) -> u32 {
+        self.operations
+            .iter()
+            .filter_map(|op| op.as_any().downcast_ref::<RotateOperation>())
+            .fold(0, |turns, rotate| match rotate.direction {
+                RotateDirection::Left => (turns + 3) % 4,
+                RotateDirection::Right => (turns + 1) % 4,
+            })
     }
 
     pub fn operations_mut(&mut self) -> &mut Vec<Box<dyn ToolOperation>> {
@@ -129,6 +164,10 @@ impl ViewportManager {
         } else {
             1.0
         };
+        self.animation = image
+            .as_ref()
+            .filter(|image| image.frames.len() > 1)
+            .cloned();
         self.image = image;
         self.frame_index = 0;
         self.working_image = base;
@@ -168,10 +207,23 @@ impl ViewportManager {
     pub fn rebuild_display(&mut self) {
         if let Some(ref working) = self.working_image {
             let (width, height) = (working.width(), working.height());
-            let handle = vec![display_handle(working)];
+            let turns = self.quarter_turns();
+            let (frames, frame_delays) = self.animation.as_ref().map_or_else(
+                || (vec![display_handle(working)], vec![]),
+                |animation| {
+                    (
+                        animation
+                            .frames
+                            .iter()
+                            .map(|frame| rotate_frame(frame, turns))
+                            .collect(),
+                        animation.frame_delays.clone(),
+                    )
+                },
+            );
             self.image = Some(CanvasImage {
-                frames: handle,
-                frame_delays: vec![],
+                frames,
+                frame_delays,
                 width,
                 height,
             });
