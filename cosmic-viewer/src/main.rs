@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod animation;
 pub mod app;
 pub mod icon_cache;
 pub mod key_binds;
