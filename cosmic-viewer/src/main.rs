@@ -6,6 +6,7 @@ pub mod key_binds;
 pub mod localize;
 pub mod menu;
 pub mod message;
+mod save;
 pub mod watcher;
 
 use app::CosmicViewer;
