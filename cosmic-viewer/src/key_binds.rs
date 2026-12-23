@@ -67,8 +67,8 @@ impl MenuAction {
             Self::ImageDetails => ViewerMessage::Context(ContextMessage::ImageDetails),
             Self::About => ViewerMessage::Context(ContextMessage::About),
             // Viewport Actions
-            Self::ZoomIn => ViewerMessage::Canvas(CanvasMessage::ZoomIn),
-            Self::ZoomOut => ViewerMessage::Canvas(CanvasMessage::ZoomOut),
+            Self::ZoomIn => ViewerMessage::Canvas(CanvasMessage::ZoomIn(None)),
+            Self::ZoomOut => ViewerMessage::Canvas(CanvasMessage::ZoomOut(None)),
             Self::ActualSize => ViewerMessage::Canvas(CanvasMessage::ActualSize),
             Self::FitToView => ViewerMessage::Canvas(CanvasMessage::FitToView),
             Self::FillView => ViewerMessage::Canvas(CanvasMessage::FillView),

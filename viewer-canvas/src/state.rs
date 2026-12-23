@@ -33,9 +33,9 @@ impl Debug for CanvasImage {
 pub enum CanvasMessage {
     /// Right-click context menu. Some(point) opens at position, None closes.
     ContextMenu(Option<Point>),
-    ZoomIn,
-    ZoomOut,
-    ZoomBy(f32),
+    ZoomIn(Option<Point>),
+    ZoomOut(Option<Point>),
+    ZoomBy(f32, Option<Point>),
     Pan(Vector),
     ActualSize,
     FillView,
