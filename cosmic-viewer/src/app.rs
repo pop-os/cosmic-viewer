@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    fl, icon_cache_get,
+    animation, fl, icon_cache_get,
     key_binds::{self, MenuAction, keyboard_shortcut_handler},
     menu::menu_bar,
     message::{
@@ -49,7 +49,7 @@ use cosmic::{
         text, toaster,
     },
 };
-use image::DynamicImage;
+use image::{DynamicImage, ImageFormat};
 use std::{
     collections::{HashMap, HashSet},
     fmt::Write as _,
@@ -149,6 +149,12 @@ impl CosmicViewer {
     /// The current image has committed edits (crop/rotate/annotations) not yet saved.
     fn has_unsaved_edits(&self) -> bool {
         !self.viewport.operations().is_empty()
+    }
+
+    fn is_animated(&self) -> bool {
+        self.viewport
+            .image()
+            .is_some_and(|image| image.frames.len() > 1)
     }
 
     /// If the current image is dirty, stash `replay` behind the unsaved-edits prompt
@@ -603,24 +609,26 @@ impl CosmicViewer {
                         ViewerMessage::Edit(EditMessage::Crop),
                     ))
                     .priority(ItemPriority::Essential),
-                )
-                .start(
-                    ToolbarItem::new(icon_btn(
-                        "object-rotate-left-symbolic",
-                        fl!("toolbar-rotate-left"),
-                        ViewerMessage::Edit(EditMessage::RotateLeft),
-                    ))
-                    .priority(ItemPriority::Essential),
-                )
-                .start(
-                    ToolbarItem::new(icon_btn(
-                        "object-rotate-right-symbolic",
-                        fl!("toolbar-rotate-right"),
-                        ViewerMessage::Edit(EditMessage::RotateRight),
-                    ))
-                    .priority(ItemPriority::Essential),
                 );
         }
+
+        toolbar = toolbar
+            .start(
+                ToolbarItem::new(icon_btn(
+                    "object-rotate-left-symbolic",
+                    fl!("toolbar-rotate-left"),
+                    ViewerMessage::Edit(EditMessage::RotateLeft),
+                ))
+                .priority(ItemPriority::Essential),
+            )
+            .start(
+                ToolbarItem::new(icon_btn(
+                    "object-rotate-right-symbolic",
+                    fl!("toolbar-rotate-right"),
+                    ViewerMessage::Edit(EditMessage::RotateRight),
+                ))
+                .priority(ItemPriority::Essential),
+            );
 
         toolbar.view()
     }
@@ -1995,6 +2003,19 @@ impl Application for CosmicViewer {
                     tracing::error!("Failed to open containing folder: {e}");
                 }
             }
+            ViewerMessage::Save if self.is_animated() => {
+                if let Some(path) = self.nav.current() {
+                    if let Err(e) = animation::save(path, path, self.viewport.quarter_turns()) {
+                        tracing::error!("Failed to save image: {e}");
+                    } else {
+                        self.viewport.revert_all();
+                        self.cache.remove_full(path);
+                        self.viewport.cancel_tool();
+                        self.text_editing = false;
+                        tasks.push(self.load_full_image(path.clone()));
+                    }
+                }
+            }
             ViewerMessage::Save => {
                 if let (Some(image), Some(path)) = (self.flatten_image(), self.nav.current()) {
                     if let Err(e) = image.save(path) {
@@ -2045,6 +2066,24 @@ impl Application for CosmicViewer {
                         }
                     }
                 });
+            }
+            ViewerMessage::SavedAs(path)
+                if self.is_animated()
+                    && self
+                        .nav
+                        .current()
+                        .and_then(|current| ImageFormat::from_path(current).ok())
+                        == ImageFormat::from_path(&path).ok() =>
+            {
+                if let Some(source) = self.nav.current()
+                    && let Err(e) = animation::save(source, &path, self.viewport.quarter_turns())
+                {
+                    tracing::error!("Failed to save image: {e}");
+                }
+
+                self.viewport.cancel_tool();
+                self.viewport.revert_all();
+                return self.resolve_pending();
             }
             ViewerMessage::SavedAs(path) => {
                 if let Some(image) = self.flatten_image()
