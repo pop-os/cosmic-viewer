@@ -7,6 +7,7 @@ use crate::{
     message::{
         ContextMessage, EditMessage, ImageMessage, NavMessage, UnsavedChoice, ViewerMessage,
     },
+    save::save_image,
     watcher::WatcherEvent,
 };
 use cosmic::{
@@ -1997,7 +1998,7 @@ impl Application for CosmicViewer {
             }
             ViewerMessage::Save => {
                 if let (Some(image), Some(path)) = (self.flatten_image(), self.nav.current()) {
-                    if let Err(e) = image.save(path) {
+                    if let Err(e) = save_image(&image, Some(path), path) {
                         tracing::error!("Failed to save image: {e}");
                     } else {
                         self.viewport.revert_all();
@@ -2048,7 +2049,8 @@ impl Application for CosmicViewer {
             }
             ViewerMessage::SavedAs(path) => {
                 if let Some(image) = self.flatten_image()
-                    && let Err(e) = image.save(&path)
+                    && let Err(e) =
+                        save_image(&image, self.nav.current().map(PathBuf::as_path), &path)
                 {
                     tracing::error!("Failed to save image: {e}");
                 }
