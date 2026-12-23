@@ -3,7 +3,10 @@
 use cosmic::widget::image::Handle;
 use fast_image_resize::{PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image as FirImage};
 use image::codecs::{gif::GifDecoder, webp::WebPDecoder};
-use image::{AnimationDecoder, DynamicImage, Frame, RgbaImage};
+use image::metadata::Orientation;
+use image::{
+    AnimationDecoder, DynamicImage, Frame, ImageDecoder, ImageFormat, ImageReader, RgbaImage,
+};
 use libheif_rs::{ColorSpace as HeifColorSpace, HeifContext, LibHeif, RgbChroma};
 use resvg::{tiny_skia, usvg};
 use std::time::Duration;
@@ -68,6 +71,43 @@ fn display_handle(image: &DynamicImage) -> Handle {
     Handle::from_rgba(width, height, rgba.into_raw())
 }
 
+fn orientation(path: &Path) -> Orientation {
+    match ImageFormat::from_path(path) {
+        Ok(ImageFormat::Jpeg) => File::open(path)
+            .ok()
+            .and_then(|file| {
+                exif::Reader::new()
+                    .read_from_container(&mut BufReader::new(file))
+                    .ok()
+            })
+            .and_then(|exif| {
+                exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?
+                    .value
+                    .get_uint(0)
+            })
+            .and_then(|value| u8::try_from(value).ok())
+            .and_then(Orientation::from_exif),
+        Ok(ImageFormat::Png | ImageFormat::Tiff | ImageFormat::WebP) => ImageReader::open(path)
+            .ok()
+            .and_then(|reader| reader.into_decoder().ok())
+            .and_then(|mut decoder| decoder.orientation().ok()),
+        _ => None,
+    }
+    .unwrap_or(Orientation::NoTransforms)
+}
+
+fn oriented(mut loaded: LoadedImage) -> LoadedImage {
+    if loaded.frames.len() == 1 {
+        let orientation = orientation(&loaded.path);
+        if orientation != Orientation::NoTransforms {
+            loaded.image.apply_orientation(orientation);
+            (loaded.width, loaded.height) = (loaded.image.width(), loaded.image.height());
+            loaded.frames = vec![display_handle(&loaded.image)];
+        }
+    }
+    loaded
+}
+
 /// Decode the image at `path` on a background thread.
 ///
 /// # Errors
@@ -78,7 +118,7 @@ pub async fn load_image(path: PathBuf) -> Result<LoadedImage, LoadError> {
     let (tx, rx) = tokio::sync::oneshot::channel();
 
     rayon::spawn(move || {
-        let result = load_image_sync(&path);
+        let result = load_image_sync(&path).map(oriented);
         let _ = tx.send(result);
     });
 
@@ -265,7 +305,7 @@ pub async fn load_thumbnail(path: PathBuf, max_size: u32) -> Result<LoadedImage,
     let (tx, rx) = tokio::sync::oneshot::channel();
 
     rayon::spawn(move || {
-        let result = load_thumbnail_sync(&path, max_size);
+        let result = load_thumbnail_sync(&path, max_size).map(oriented);
         let _ = tx.send(result);
     });
 
