@@ -90,7 +90,7 @@ pub enum ViewerMessage {
 
 #[derive(Debug, Clone)]
 pub enum NavMessage {
-    ScanComplete(PathBuf, Vec<PathBuf>, Option<PathBuf>),
+    ScanComplete(Option<PathBuf>, Vec<PathBuf>, Option<PathBuf>),
     DirectoryRefreshed(Vec<PathBuf>),
     NavThumbnailShow(usize),
     NavThumbnailHide(usize),

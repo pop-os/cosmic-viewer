@@ -61,8 +61,13 @@ impl NavState {
         &self.images
     }
 
-    pub fn set_images(&mut self, dir: PathBuf, images: Vec<PathBuf>, select: Option<&Path>) {
-        self.dir = Some(dir);
+    pub fn set_images(
+        &mut self,
+        dir: Option<PathBuf>,
+        images: Vec<PathBuf>,
+        select: Option<&Path>,
+    ) {
+        self.dir = dir;
         self.images = images;
         self.cur_idx = select.and_then(|path| self.images.iter().position(|pos| pos == path));
     }
@@ -166,7 +171,17 @@ fn scan_dir_sync(
             is_supported_image(path)
         })
         .collect();
+    sort_image_paths(images.as_mut_slice(), sort_mode, sort_order);
 
+    images
+}
+
+pub fn scan_images(images: &mut Vec<PathBuf>, sort_mode: SortMode, sort_order: SortOrder) {
+    images.retain(|p| is_supported_image(p));
+    sort_image_paths(images.as_mut_slice(), sort_mode, sort_order);
+}
+
+fn sort_image_paths(images: &mut [PathBuf], sort_mode: SortMode, sort_order: SortOrder) {
     images.sort_by(|a, b| {
         let ordering = match sort_mode {
             SortMode::Name => {
@@ -195,8 +210,6 @@ fn scan_dir_sync(
             SortOrder::Descending => ordering.reverse(),
         }
     });
-
-    images
 }
 
 #[must_use]

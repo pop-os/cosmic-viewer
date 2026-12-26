@@ -61,7 +61,7 @@ use viewer_canvas::{CanvasImage, CanvasMessage, ToolKind, ViewportManager};
 use viewer_config::{AppTheme, ViewerConfig};
 use viewer_core::{
     CachedImage, ClipboardImage, ImageCache, NavState, get_image_dir, image_mime_type,
-    is_supported_image, load_image, load_thumbnail, read_dpi, scan_dir,
+    is_supported_image, load_image, load_thumbnail, nav::scan_images, read_dpi, scan_dir,
 };
 use viewer_toolbar::{ItemPriority, ToolbarItem, ToolbarMode, responsive_toolbar};
 use viewer_tools::{
@@ -207,13 +207,41 @@ impl CosmicViewer {
         Task::none()
     }
 
+    fn open_images(&mut self, mut images: Vec<PathBuf>) -> Task<Action<ViewerMessage>> {
+        let sort_mode = self.config.sort_mode;
+        let sort_order = self.config.sort_order;
+        scan_images(&mut images, sort_mode, sort_order);
+        let select = images.first().cloned();
+
+        let window_title = format!(
+            "{} - {}",
+            select
+                .as_deref()
+                .and_then(|p| p.to_str())
+                .unwrap_or("No Open File"),
+            fl!("app-name")
+        );
+
+        Task::batch([
+            self.core
+                .main_window_id()
+                .map_or_else(Task::none, |window_id| {
+                    self.set_window_title(window_title, window_id)
+                }),
+            future(async move {
+                Action::App(ViewerMessage::Nav(NavMessage::ScanComplete(
+                    None, images, select,
+                )))
+            }),
+        ])
+    }
+
     fn open_path(&mut self, path: PathBuf) -> Task<Action<ViewerMessage>> {
         if let Some(dir) = get_image_dir(&path) {
             let select = path.is_file().then_some(path);
             let include_hidden = self.config.show_hidden_files;
             let sort_mode = self.config.sort_mode;
             let sort_order = self.config.sort_order;
-            let dir_clone = dir.clone();
 
             let title = match select.as_ref() {
                 Some(tab) => tab
@@ -233,7 +261,9 @@ impl CosmicViewer {
                 future(async move {
                     let images = scan_dir(&dir, include_hidden, sort_mode, sort_order).await;
                     Action::App(ViewerMessage::Nav(NavMessage::ScanComplete(
-                        dir_clone, images, select,
+                        Some(dir),
+                        images,
+                        select,
                     )))
                 }),
             ])
@@ -244,7 +274,7 @@ impl CosmicViewer {
                 .is_some_and(|name| !name.to_str().is_some_and(|name| name.starts_with('.')))
         {
             task::message(Action::App(ViewerMessage::Nav(NavMessage::ScanComplete(
-                path.parent().unwrap().to_path_buf(),
+                Some(path.parent().unwrap().to_path_buf()),
                 vec![path.clone()],
                 Some(path),
             ))))
@@ -1368,7 +1398,7 @@ impl Application for CosmicViewer {
     const APP_ID: &'static str = "com.system76.CosmicViewer";
 
     type Executor = cosmic::executor::Default;
-    type Flags = Option<PathBuf>;
+    type Flags = Vec<PathBuf>;
     type Message = ViewerMessage;
 
     fn core(&self) -> &Core {
@@ -1380,7 +1410,7 @@ impl Application for CosmicViewer {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn init(mut core: Core, flags: Self::Flags) -> (Self, Task<Action<Self::Message>>) {
+    fn init(mut core: Core, mut flags: Self::Flags) -> (Self, Task<Action<Self::Message>>) {
         let mut tasks = Vec::new();
 
         let config = viewer_config::config()
@@ -1402,7 +1432,7 @@ impl Application for CosmicViewer {
             .last_color
             .map(|c| Color::from_rgba(c[0], c[1], c[2], c[3]));
         let app_themes = vec![fl!("match-desktop"), fl!("dark"), fl!("light")];
-        core.nav_bar_set_toggled(config.show_navbar && flags.as_ref().is_none_or(|p| p.is_dir()));
+        core.nav_bar_set_toggled(config.show_navbar && flags.first().is_none_or(|p| p.is_dir()));
         let mut viewer = Self {
             core,
             cur_scroll: None,
@@ -1501,8 +1531,12 @@ impl Application for CosmicViewer {
                 ]),
         };
 
-        if let Some(path) = flags {
+        if flags.len() == 1
+            && let Some(path) = flags.pop()
+        {
             tasks.push(viewer.open_path(path));
+        } else if !flags.is_empty() {
+            tasks.push(viewer.open_images(flags));
         }
         let theme = viewer.config.app_theme.theme();
 
@@ -2796,7 +2830,7 @@ impl Application for CosmicViewer {
                     let selected = self.nav.current().cloned();
                     let dir = self.nav.dir().map(std::path::Path::to_path_buf);
                     if let Some(dir) = dir {
-                        self.nav.set_images(dir, images, selected.as_deref());
+                        self.nav.set_images(Some(dir), images, selected.as_deref());
                         self.rebuild_nav_handles();
 
                         if !self.nav.is_empty() {
