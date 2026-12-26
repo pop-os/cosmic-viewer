@@ -37,17 +37,17 @@ fn main() -> cosmic::iced::Result {
         .size_limits(Limits::NONE.min_width(360.0).min_height(300.0));
 
     // Get the image if opened from the file manager or cli
-    let mut optional_image = args().nth(1).map(PathBuf::from);
+    let mut optional_images: Vec<_> = args().skip(1).map(PathBuf::from).collect();
 
     // Make /home/$USER/Pictures the default directory to open to.
-    if optional_image.is_none() {
-        optional_image = Some(
+    if optional_images.is_empty() {
+        optional_images = vec![
             var("HOME")
                 .map(PathBuf::from)
                 .expect("/home/$USER should exist")
                 .join("Pictures"),
-        );
+        ];
     }
 
-    run::<CosmicViewer>(settings, optional_image)
+    run::<CosmicViewer>(settings, optional_images)
 }
