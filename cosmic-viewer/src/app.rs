@@ -143,6 +143,7 @@ pub struct CosmicViewer {
     watcher_rescan_pending: bool,
     toasts: Toasts<ViewerMessage>,
     about: About,
+    is_loading_image: bool,
 }
 
 impl CosmicViewer {
@@ -1499,6 +1500,7 @@ impl Application for CosmicViewer {
                         "https://github.com/pop-os/cosmic-viewer/issues",
                     ),
                 ]),
+            is_loading_image: false,
         };
 
         if let Some(path) = flags {
@@ -1667,9 +1669,15 @@ impl Application for CosmicViewer {
         let content: Element<'_, Self::Message> = if has_image {
             self.viewport.element().map(ViewerMessage::Canvas)
         } else {
+            let placeholder_message = if self.is_loading_image {
+                fl!("loading-image")
+            } else {
+                fl!("no-image-selected")
+            };
+
             Column::new()
                 .push(Space::new().height(Length::Fill))
-                .push(text("No image selected").center())
+                .push(text(placeholder_message).center())
                 .push(Space::new().height(Length::Fill))
                 .align_x(Horizontal::Center)
                 .width(Length::Fill)
@@ -2649,6 +2657,7 @@ impl Application for CosmicViewer {
                     // Load the selected image at full resolution.
                     if let Some(idx) = self.nav.index() {
                         if let Some(path) = self.nav.current().cloned() {
+                            self.is_loading_image = true;
                             tasks.push(self.load_full_image(path));
                         }
 
@@ -2834,6 +2843,7 @@ impl Application for CosmicViewer {
 
                             // Set the selected image to canvas image.
                             if let Some(cached) = self.cache.get_full(&path) {
+                                self.is_loading_image = false;
                                 self.viewport.set_image(
                                     Some(CanvasImage {
                                         frames: cached.frames,
@@ -2850,6 +2860,7 @@ impl Application for CosmicViewer {
                     }
                 }
                 ImageMessage::LoadError(path) => {
+                    self.is_loading_image = false;
                     self.cache.clear_pending(&path);
                     self.cache.clear_pending_thumbnail(&path);
                 }

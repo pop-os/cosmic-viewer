@@ -65,6 +65,10 @@ toolbar-fullscreen = Fullscreen
 toolbar-save = Save
 toolbar-save-as = Save as
 
+# Placeholder Text
+no-image-selected = No image selected
+loading-image = Loading image...
+
 # Unsaved edits dialog
 unsaved-dialog-title = Unsaved edits
 unsaved-dialog-body = You have unsaved edits to this image. Save them before continuing?
