@@ -226,6 +226,7 @@ impl CosmicViewer {
             let window_title = format!("{title} - {}", fl!("app-name"));
             Task::batch([
                 if let Some(window_id) = self.core.main_window_id() {
+                    self.set_header_title(window_title.clone());
                     self.set_window_title(window_title, window_id)
                 } else {
                     Task::none()
@@ -350,6 +351,7 @@ impl CosmicViewer {
             fl!("app-name")
         );
         let window_title = if let Some(window_id) = self.core.main_window_id() {
+            self.set_header_title(window_title.clone());
             self.set_window_title(window_title.clone(), window_id)
         } else {
             Task::none()
